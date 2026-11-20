@@ -1,0 +1,4 @@
+# local co-development workspace (dockyard); not for CI
+go.work
+go.work.sum
+/bin/
