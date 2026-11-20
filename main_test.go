@@ -51,13 +51,10 @@ func TestMain(m *testing.M) {
 	cfg.WithLabels(environment.EnrichLabels(cfg.Labels()))
 	environment.SetEnvironment(env.NewWithConfig(cfg))
 
-	// TODO(grid): compose the dependency stack once the Grid fixtures land, e.g.
-	//   setup = append(setup, funcs.NewDeps().
-	//       WithGatewayAPI(...).
-	//       WithHelm(funcs.HelmChart{/* grid-operator */}).
-	//       WithManifest("manifests/grid-site.yaml").
-	//       WithManifest("manifests/mock-providers.yaml").
-	//       Build()...)
+	// Install the Grid operator + mock backend + the CRs that drive the overlay render.
+	if environment.ShouldInstallDeps() {
+		setup = append(setup, gridDeps(&environment)...)
+	}
 
 	// Suite-specific setup (conditional installs for a selected suite).
 	setup = append(setup, environment.GetSelectedSuiteAdditionalEnvSetup()...)
