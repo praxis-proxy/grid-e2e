@@ -20,8 +20,12 @@ import (
 const (
 	gridSystemNamespace = "grid-system"
 	tenantNamespace     = "default"
-	consumerOverlayCM   = "praxis-consumer-config"
-	gridOperatorImage   = "grid-operator"
+	// consumerOverlayCM is the ConfigMap the operator renders into the tenant namespace
+	// for the consumer gateway. The name is derived grid-overlay-<network>-<gateway>, not
+	// the GridNetwork spec's consumerConfig.configMapName (that drives a downstream
+	// consumer-side translation into Praxis config, out of scope for this slice).
+	consumerOverlayCM = "grid-overlay-e2e-consumer-gateway"
+	gridOperatorImage = "grid-operator"
 	mockProvidersImage  = "grid-mock-providers"
 	imageTag            = "e2e"
 )
@@ -59,9 +63,16 @@ func gridDeps(e *config.Environment) []env.Func {
 			CreateNamespace: true,
 			Values: map[string]any{
 				"image": map[string]any{"repository": gridOperatorImage, "tag": imageTag, "pullPolicy": "Never"},
+				// The operator writes the consumer overlay ConfigMap into the tenant
+				// namespace; the chart only binds its resources ClusterRole into the
+				// release namespace plus this list, so grant the tenant namespace too.
+				"resourceNamespaces": []any{tenantNamespace},
 			},
 		}).
 		WithDeploymentAvailable(gridSystemNamespace, "grid-operator", 3*time.Minute).
+		// The bearer-token secret the mock backend validates inbound requests against
+		// (provider "a" → secret mock-credential-a, key token); the pod won't start without it.
+		With(funcs.ApplyYAMLBytes([]byte(mockCredentialManifest))).
 		// Mock provider backend "a" (simulator serving mock-model on :8080).
 		WithHelm(funcs.HelmChart{
 			Release:         "grid-mock-providers",
@@ -72,12 +83,26 @@ func gridDeps(e *config.Environment) []env.Func {
 				"image": map[string]any{"repository": mockProvidersImage, "tag": imageTag, "pullPolicy": "Never"},
 			},
 		}).
+		WithDeploymentAvailable(gridSystemNamespace, "mock-inference-a", 3*time.Minute).
 		// The Grid CRs that drive the overlay render.
 		With(funcs.ApplyYAMLBytes([]byte(gridNetworkManifest))).
 		With(funcs.ApplyYAMLBytes([]byte(gridSiteManifest))).
 		With(funcs.ApplyYAMLBytes([]byte(inferenceProviderManifest))).
 		Build()
 }
+
+// mockCredentialManifest is the bearer token the mock backend expects (its chart wires
+// MOCK_EXPECTED_BEARER_TOKEN from this secret's `token` key).
+var mockCredentialManifest = fmt.Sprintf(`
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mock-credential-a
+  namespace: %s
+type: Opaque
+stringData:
+  token: mock-token
+`, gridSystemNamespace)
 
 // gridNetworkManifest declares a single-site network whose consumer gateway overlay is
 // rendered into praxis-consumer-config in the tenant namespace.

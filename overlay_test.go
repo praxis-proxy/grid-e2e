@@ -4,8 +4,8 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,38 +17,69 @@ import (
 	"github.com/praxis-proxy/dockyard/funcs"
 )
 
+// routingOverlay is the operator's rendered overlay document (data key
+// routing-overlay.json): a content-addressed revision plus the candidate set for the
+// consumer gateway. Only the fields this slice asserts on are modelled.
+type routingOverlay struct {
+	Revision struct {
+		Value string `json:"value"`
+	} `json:"revision"`
+	Scope struct {
+		Network string `json:"network"`
+		Gateway string `json:"gateway"`
+	} `json:"scope"`
+	Overlay struct {
+		Candidates []struct {
+			Name    string `json:"name"`
+			Cluster string `json:"cluster"`
+			Site    string `json:"site"`
+		} `json:"candidates"`
+	} `json:"overlay"`
+}
+
 // TestGridRendersOverlay is the first qualification slice: with the Grid operator running
 // and a healthy mock InferenceProvider, Grid must reconcile its CRs into the consumer
-// gateway's Praxis routing overlay — the praxis-consumer-config ConfigMap carrying an
-// intelligent_route block with the mock provider as a candidate.
+// gateway's routing overlay — the grid-overlay-<network>-<gateway> ConfigMap in the tenant
+// namespace, whose routing-overlay.json carries a content-addressed revision and the mock
+// provider as a candidate.
 func TestGridRendersOverlay(t *testing.T) {
 	f := features.New("Grid renders a consumer routing overlay from its CRs").
 		WithLabel(config.LabelTestSuite, config.TestSuiteDefault).
-		Assess("the operator publishes praxis-consumer-config with the mock candidate", func(ctx context.Context, t *testing.T, c *envconf.Config) context.Context {
+		Assess("the operator publishes the overlay ConfigMap with the mock candidate", func(ctx context.Context, t *testing.T, c *envconf.Config) context.Context {
 			var cm corev1.ConfigMap
-			err := funcs.Retry(ctx, 3*time.Minute, 3*time.Second, "praxis-consumer-config rendered", func(ctx context.Context) error {
+			var overlay routingOverlay
+			err := funcs.Retry(ctx, 3*time.Minute, 3*time.Second, "overlay ConfigMap rendered", func(ctx context.Context) error {
 				if err := c.Client().Resources().Get(ctx, consumerOverlayCM, tenantNamespace, &cm); err != nil {
 					return err
 				}
 				if cm.Labels["app.kubernetes.io/managed-by"] != "grid-operator" {
 					return fmt.Errorf("not yet owned by grid-operator (labels=%v)", cm.Labels)
 				}
-				praxis := cm.Data["praxis.yaml"]
-				if praxis == "" {
-					return fmt.Errorf("praxis.yaml is empty")
+				raw := cm.Data["routing-overlay.json"]
+				if raw == "" {
+					return fmt.Errorf("routing-overlay.json is empty")
 				}
-				if !strings.Contains(praxis, "intelligent_route") {
-					return fmt.Errorf("praxis.yaml has no intelligent_route filter")
+				overlay = routingOverlay{}
+				if err := json.Unmarshal([]byte(raw), &overlay); err != nil {
+					return fmt.Errorf("routing-overlay.json is not valid JSON: %w", err)
 				}
-				if !strings.Contains(praxis, "mock") {
-					return fmt.Errorf("praxis.yaml has no mock candidate yet")
+				if overlay.Revision.Value == "" {
+					return fmt.Errorf("overlay has no content-addressed revision")
 				}
-				return nil
+				if overlay.Scope.Network != "e2e" || overlay.Scope.Gateway != "consumer-gateway" {
+					return fmt.Errorf("unexpected overlay scope: %+v", overlay.Scope)
+				}
+				for _, cand := range overlay.Overlay.Candidates {
+					if cand.Name == "mock-model" && cand.Cluster == "mock-a" && cand.Site == "e2e" {
+						return nil
+					}
+				}
+				return fmt.Errorf("mock-model candidate not present yet (candidates=%+v)", overlay.Overlay.Candidates)
 			})
 			if err != nil {
 				t.Fatalf("overlay did not render: %v", err)
 			}
-			t.Logf("rendered praxis.yaml:\n%s", cm.Data["praxis.yaml"])
+			t.Logf("rendered overlay revision %s with %d candidate(s)", overlay.Revision.Value, len(overlay.Overlay.Candidates))
 			return ctx
 		}).
 		Feature()
