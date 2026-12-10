@@ -1,0 +1,1127 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gridnetworks.grid.praxis-proxy.io
+spec:
+  group: grid.praxis-proxy.io
+  names:
+    categories: []
+    kind: GridNetwork
+    plural: gridnetworks
+    shortNames: []
+    singular: gridnetwork
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.gridId
+          name: Grid ID
+          type: string
+        - jsonPath: .status.phase
+          name: Phase
+          type: string
+        - jsonPath: .status.connectedSites
+          name: Sites
+          type: integer
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: Auto-generated derived type for GridNetworkSpec via `CustomResource`
+          properties:
+            spec:
+              description: |-
+                Specification for a [`GridNetwork`].
+
+                Defines the grid's seed peers, gateway associations, SWIM
+                tuning, and TLS secret references.
+              properties:
+                gatewayRefs:
+                  default: []
+                  description: References to Praxis Gateways that participate in this grid.
+                  items:
+                    description: Reference to a Praxis Gateway that participates in this grid.
+                    properties:
+                      consumerConfig:
+                        description: |-
+                          Opt-in configuration for operator-managed consumer Praxis config generation.
+
+                          When absent or `enabled: false`, this gateway behaves exactly as before —
+                          only the routing overlay `ConfigMap` is applied.  When `enabled: true`, the
+                          operator additionally renders a consumer Praxis `ConfigMap` containing the
+                          `intelligent_route` candidates (with credential `secretRef` data), a
+                          `credential_inject` section for credential-bearing candidates, and a
+                          `load_balancer` section with one cluster entry per unique candidate cluster.
+
+                          The generated `ConfigMap` contains no token bytes.
+                        nullable: true
+                        properties:
+                          clusterEndpoints:
+                            default: []
+                            description: |-
+                              Endpoint topology for the generated `load_balancer` section.
+
+                              Each entry maps a routing candidate cluster name to a reachable endpoint
+                              address with explicit transport configuration.  Every cluster referenced
+                              by a routing candidate must have a matching entry here with a non-`None`
+                              `transport` field.
+
+                              Missing endpoint topology causes config generation to fail with
+                              `MissingClusterEndpoint`.  Missing transport fails with
+                              `MissingTransport`.  Mutual-TLS transport without SNI fails with
+                              `MissingSni`.
+
+                              In production, this is populated by whoever manages the consumer gateway
+                              deployment (platform automation, the gateway operator, or a Helm chart).
+                              In local Kind validation, the xtask harness discovers `NodePort` addresses
+                              and populates this field in the test fixture.
+
+                              Default: empty — valid only when the rendered overlay has no candidates.
+                            items:
+                              description: |-
+                                Endpoint configuration for one consumer `load_balancer` cluster.
+
+                                Maps a routing candidate cluster name to a reachable provider gateway
+                                endpoint with explicit transport intent.  Every cluster referenced by
+                                a routing candidate must have a matching entry.
+
+                                # Transport requirement
+
+                                The `transport` field is required.  Missing transport fails closed
+                                during config rendering with status reason `MissingTransport`.
+                                When `transport.mode` is `mutual_tls`, `transport.sni` must also
+                                be present and non-blank; otherwise rendering fails with status
+                                reason `MissingSni`.
+                              properties:
+                                address:
+                                  description: Reachable endpoint address (`host:port`).
+                                  type: string
+                                cluster:
+                                  description: Cluster name — must match a `candidate.cluster` value in the routing overlay.
+                                  type: string
+                                transport:
+                                  description: |-
+                                    Explicit transport configuration.
+
+                                    Required.  Use `mutual_tls` with `sni` for remote/provider-gateway
+                                    traffic.  Use `plaintext` only for local/dev-only endpoints.
+                                    Missing transport fails closed during config rendering.
+                                  nullable: true
+                                  properties:
+                                    mode:
+                                      description: 'Transport mode: `mutual_tls` or `plaintext`.'
+                                      enum:
+                                        - mutual_tls
+                                        - plaintext
+                                      type: string
+                                    sni:
+                                      description: |-
+                                        TLS Server Name Indication (required when mode is `mutual_tls`;
+                                        must not be set when mode is `plaintext`).
+                                      nullable: true
+                                      type: string
+                                  required:
+                                    - mode
+                                  type: object
+                              required:
+                                - address
+                                - cluster
+                              type: object
+                            type: array
+                          configMapName:
+                            default: praxis-consumer-config
+                            description: |-
+                              Name of the generated consumer Praxis `ConfigMap`.
+
+                              Default: `praxis-consumer-config`.
+                            type: string
+                          credentialMountBase:
+                            default: /run/secrets/grid-credentials
+                            description: |-
+                              Base directory for mounted credential Secret files inside the consumer pod.
+
+                              Each credential Secret is expected to be mounted at
+                              `{credentialMountBase}/{secret-name}/{secret-key}`.
+
+                              Default: `/run/secrets/grid-credentials`.
+                            type: string
+                          enabled:
+                            default: false
+                            description: |-
+                              Enable operator-managed consumer Praxis config generation for this gateway.
+
+                              Default: `false`.  Set to `true` to opt in.
+                            type: boolean
+                          listenerPort:
+                            default: 8080
+                            description: |-
+                              HTTP port for the generated Praxis listener.
+
+                              The rendered `listeners[0].address` is `0.0.0.0:{listenerPort}`.
+
+                              Default: `8080`.
+                            format: uint16
+                            maximum: 65535.0
+                            minimum: 0.0
+                            type: integer
+                          tlsCertMountPath:
+                            default: /etc/praxis/tls
+                            description: |-
+                              Mount path for TLS certificates inside the consumer pod.
+
+                              Used when rendering mTLS cluster entries from `clusterEndpoints`.
+                              The operator expects the consumer pod to mount a TLS Secret at this path,
+                              containing `ca.crt`, `tls.crt`, and `tls.key`.
+
+                              Default: `/etc/praxis/tls`.
+                            type: string
+                        type: object
+                      localSiteName:
+                        description: |-
+                          Local site name for the `intelligent_route` overlay generated for this gateway.
+
+                          Identifies which [`GridSite`] this gateway's cluster represents.
+                          Praxis uses `local_site` to score candidates running on the same site
+                          higher than remote candidates.
+
+                          When absent, the [`GridNetwork`] metadata name is used as a fallback.
+                          This is correct for single-site networks where the network name and
+                          site name are the same.  Multi-site networks should set this to the
+                          [`GridSite`] name for the cluster hosting this gateway.
+
+                          [`GridSite`]: crate::crd::grid_site::GridSite
+                          [`GridNetwork`]: crate::crd::grid_network::GridNetwork
+                        nullable: true
+                        type: string
+                      name:
+                        description: Gateway name.
+                        type: string
+                      namespace:
+                        description: Gateway namespace.
+                        type: string
+                    required:
+                      - name
+                      - namespace
+                    type: object
+                  type: array
+                gridId:
+                  default: ""
+                  description: |-
+                    Grid ID for tenancy. Empty on creation; auto-generated
+                    on first join with another site.
+                  type: string
+                region:
+                  description: Region where this site is deployed.
+                  nullable: true
+                  type: string
+                seeds:
+                  default: []
+                  description: Initial SWIM seed peer addresses.
+                  items:
+                    type: string
+                  type: array
+                staleCandidateTtlSeconds:
+                  description: |-
+                    Maximum age in seconds before a stale (`fresh=false`) remote routing
+                    candidate is removed from the overlay.
+
+                    When a remote peer is declared `Dead` or `Suspect` by SWIM, its
+                    routing candidates are marked `fresh=false` and deprioritised.  Without
+                    this field those stale candidates remain in the overlay indefinitely,
+                    which is useful for observability but can accumulate over time if peers
+                    never recover.
+
+                    Setting this field activates overlay-level garbage collection: remote
+                    candidates whose SWIM member age is at or above this threshold are
+                    omitted from the rendered overlay.  Fresh (`fresh=true`) candidates and
+                    local candidates are never evicted.  CRDT provider records in storage
+                    are not deleted.
+
+                    **Default (absent):** stale candidates are retained indefinitely —
+                    the same behaviour as before this field existed.
+
+                    **Minimum value:** `1` second.  The generated CRD schema rejects `0`.
+                    The controller still treats an internally observed `0` as absent
+                    defensively, avoiding accidental immediate eviction if malformed data is
+                    deserialized outside the Kubernetes API path.
+
+                    A conservative starting value for production is `3600` (one hour),
+                    which allows short failures to recover without overlay churn while
+                    still bounding accumulation of truly dead peers.
+                  format: uint32
+                  minimum: 1.0
+                  nullable: true
+                  type: integer
+                swim:
+                  default:
+                    gossipNodes: 3
+                    probeInterval: 5s
+                    suspicionTimeout: 10s
+                  description: SWIM protocol configuration.
+                  properties:
+                    gossipNodes:
+                      default: 3
+                      description: Fanout for indirect probes.
+                      format: uint32
+                      minimum: 0.0
+                      type: integer
+                    probeInterval:
+                      default: 5s
+                      description: WAN probe interval (e.g. "5s").
+                      type: string
+                    suspicionTimeout:
+                      default: 10s
+                      description: Suspicion timeout before declaring dead (e.g. "10s").
+                      type: string
+                  type: object
+                tls:
+                  default:
+                    caSecretRef: null
+                    siteSecretRef: null
+                    swimKeyRef: null
+                  description: TLS secret references for grid certificate management.
+                  properties:
+                    caSecretRef:
+                      description: Secret storing the grid CA certificate and key.
+                      nullable: true
+                      properties:
+                        key:
+                          description: |-
+                            Key within the Secret's `data` map.
+
+                            Required when the Secret holds multiple keys (e.g. credential references
+                            in `InferenceProvider.spec.auth.secretRef`).  Omit only when the entire
+                            Secret is consumed (e.g. TLS `ca_secret_ref`).
+                          nullable: true
+                          type: string
+                        name:
+                          description: Secret name.
+                          type: string
+                        namespace:
+                          description: Secret namespace.
+                          type: string
+                      required:
+                        - name
+                        - namespace
+                      type: object
+                    siteSecretRef:
+                      description: Secret storing this site's certificate and key.
+                      nullable: true
+                      properties:
+                        key:
+                          description: |-
+                            Key within the Secret's `data` map.
+
+                            Required when the Secret holds multiple keys (e.g. credential references
+                            in `InferenceProvider.spec.auth.secretRef`).  Omit only when the entire
+                            Secret is consumed (e.g. TLS `ca_secret_ref`).
+                          nullable: true
+                          type: string
+                        name:
+                          description: Secret name.
+                          type: string
+                        namespace:
+                          description: Secret namespace.
+                          type: string
+                      required:
+                        - name
+                        - namespace
+                      type: object
+                    swimKeyRef:
+                      description: Secret storing the SWIM encryption key.
+                      nullable: true
+                      properties:
+                        key:
+                          description: |-
+                            Key within the Secret's `data` map.
+
+                            Required when the Secret holds multiple keys (e.g. credential references
+                            in `InferenceProvider.spec.auth.secretRef`).  Omit only when the entire
+                            Secret is consumed (e.g. TLS `ca_secret_ref`).
+                          nullable: true
+                          type: string
+                        name:
+                          description: Secret name.
+                          type: string
+                        namespace:
+                          description: Secret namespace.
+                          type: string
+                      required:
+                        - name
+                        - namespace
+                      type: object
+                  type: object
+                zone:
+                  description: Availability zone.
+                  nullable: true
+                  type: string
+              type: object
+            status:
+              description: Observed status of a [`GridNetwork`].
+              nullable: true
+              properties:
+                connectedSites:
+                  default: 0
+                  description: Number of connected (Active) sites.
+                  format: uint32
+                  minimum: 0.0
+                  type: integer
+                consumerConfigStatus:
+                  description: |-
+                    Per-gateway consumer Praxis config render and apply status.
+
+                    Populated for every gateway reference that has `consumerConfig.enabled: true`.
+                    Gateways without `consumerConfig` are omitted.  Use this field to
+                    determine whether the operator successfully rendered and applied a
+                    consumer `ConfigMap` for each opted-in gateway.
+                  items:
+                    description: |-
+                      Per-gateway status for operator-managed consumer Praxis config generation.
+
+                      Reported in [`GridNetworkStatus::consumer_config_status`] for each gateway
+                      reference with `consumerConfig.enabled: true`.
+
+                      # Security
+
+                      `message` must never contain credential token bytes.  Error messages from
+                      rendering only describe structural problems (blank fields, unsupported
+                      strategies); credential bytes are never included.
+                    properties:
+                      configMapName:
+                        default: ""
+                        description: |-
+                          Name of the generated `ConfigMap`.
+
+                          Populated from `consumerConfig.configMapName`; empty for `Disabled` entries.
+                        type: string
+                      gatewayName:
+                        description: Name of the `GatewayRef` this status entry corresponds to.
+                        type: string
+                      message:
+                        default: ""
+                        description: |-
+                          Human-readable diagnostic message.
+
+                          Never contains credential token bytes.
+                        type: string
+                      namespace:
+                        description: Namespace of the gateway (and the generated `ConfigMap`).
+                        type: string
+                      observedGeneration:
+                        default: 0
+                        description: '`GridNetwork` generation when this entry was last updated.'
+                        format: int64
+                        type: integer
+                      phase:
+                        description: Current render/apply phase.
+                        enum:
+                          - Rendered
+                          - Error
+                          - Disabled
+                        type: string
+                      reason:
+                        default: ""
+                        description: |-
+                          Machine-readable reason for the current phase.
+
+                          `""` when `phase` is `Rendered`.
+                          One of `MissingClusterEndpoint`, `MissingTransport`, `MissingSni`,
+                          `PlaintextWithSni`, `ConsumerConfigRenderFailed`,
+                          `ConsumerConfigApplyFailed`, `ConsumerConfigDisabled` otherwise.
+                        type: string
+                    required:
+                      - gatewayName
+                      - namespace
+                      - phase
+                    type: object
+                  type: array
+                distributedProviderCount:
+                  default: 0
+                  description: |-
+                    Number of remote provider records received for this network via CRDT state broadcasts.
+
+                    Counts remote provider records from the local SWIM runtime's merged
+                    CRDT state.  Local provider records and records for other `GridNetwork`s
+                    are excluded.  Zero when SWIM is disabled or no remote state has been
+                    received yet.
+                  format: uint32
+                  minimum: 0.0
+                  type: integer
+                gridId:
+                  default: ""
+                  description: The negotiated grid ID.
+                  type: string
+                observedGeneration:
+                  default: 0
+                  description: Last observed generation.
+                  format: int64
+                  type: integer
+                overlayStatus:
+                  description: |-
+                    Per-gateway overlay revision status.
+
+                    Populated after each overlay reconcile attempt. Captures rendered and
+                    distributed revisions so operators can verify propagation without
+                    inspecting `ConfigMap` contents. A failed update retains evidence for
+                    the last successfully distributed revision.
+                  items:
+                    description: |-
+                      Per-gateway overlay revision status for observability.
+
+                      Reported in [`GridNetworkStatus::overlay_status`] for each gateway
+                      after each reconcile attempt.
+
+                      # Security
+
+                      `rendered_revision`, `distributed_revision`, and `content_digest` are
+                      SHA-256 hex digests — they do not contain credential token bytes.
+                      `message` must never contain credential bytes.
+                    properties:
+                      candidateCount:
+                        default: 0
+                        description: Number of candidates in the rendered overlay.
+                        format: uint32
+                        minimum: 0.0
+                        type: integer
+                      configMapName:
+                        description: Name of the overlay `ConfigMap`.
+                        type: string
+                      configMapResourceVersion:
+                        default: ""
+                        description: Kubernetes `resourceVersion` of the distributed `ConfigMap`.
+                        type: string
+                      contentDigest:
+                        description: Content digest (SHA-256 hex) of the rendered overlay.
+                        type: string
+                      distributedRevision:
+                        description: |-
+                          Semantic revision (SHA-256 hex) last distributed through the
+                          `ConfigMap`.
+                        type: string
+                      gatewayName:
+                        description: Name of the `GatewayRef` this status entry corresponds to.
+                        type: string
+                      message:
+                        default: ""
+                        description: |-
+                          Human-readable diagnostic message.
+
+                          Never contains credential token bytes.
+                        type: string
+                      namespace:
+                        description: Namespace of the gateway (and the overlay `ConfigMap`).
+                        type: string
+                      observedGeneration:
+                        default: 0
+                        description: '`GridNetwork` generation when this entry was last updated.'
+                        format: int64
+                        type: integer
+                      phase:
+                        default: Pending
+                        description: Current overlay lifecycle phase.
+                        enum:
+                          - Pending
+                          - Distributed
+                          - Error
+                          - Retained
+                        type: string
+                      reason:
+                        default: ""
+                        description: |-
+                          Machine-readable reason for the current phase.
+
+                          Empty when `phase` is [`OverlayPhase::Distributed`].
+                        type: string
+                      renderedAt:
+                        default: ""
+                        description: RFC 3339 timestamp when the overlay was rendered.
+                        type: string
+                      renderedRevision:
+                        description: Semantic revision (SHA-256 hex) of the last valid rendered overlay.
+                        type: string
+                      schemaVersion:
+                        description: Envelope schema version.
+                        type: string
+                    required:
+                      - configMapName
+                      - contentDigest
+                      - distributedRevision
+                      - gatewayName
+                      - namespace
+                      - renderedRevision
+                      - schemaVersion
+                    type: object
+                  type: array
+                phase:
+                  default: Pending
+                  description: Current lifecycle phase.
+                  enum:
+                    - Pending
+                    - Initializing
+                    - Active
+                    - Degraded
+                  type: string
+              type: object
+          required:
+            - spec
+          title: GridNetwork
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gridsites.grid.praxis-proxy.io
+spec:
+  group: grid.praxis-proxy.io
+  names:
+    categories: []
+    kind: GridSite
+    plural: gridsites
+    shortNames: []
+    singular: gridsite
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.phase
+          name: Phase
+          type: string
+        - jsonPath: .spec.gridNetworkRef
+          name: Network
+          type: string
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: Auto-generated derived type for GridSiteSpec via `CustomResource`
+          properties:
+            spec:
+              description: |-
+                Specification for a [`GridSite`].
+
+                Describes a remote site's egress endpoint, region, and
+                grid membership.
+              properties:
+                egress:
+                  description: Egress endpoint for data-plane connectivity.
+                  nullable: true
+                  properties:
+                    address:
+                      description: Address of the egress gateway (host:port).
+                      type: string
+                    tls:
+                      default:
+                        mode: Mutual
+                      description: TLS mode for the connection.
+                      properties:
+                        mode:
+                          default: Mutual
+                          description: TLS transport mode.
+                          enum:
+                            - Mutual
+                            - Plaintext
+                          type: string
+                        serverName:
+                          description: |-
+                            Expected DNS identity for TLS verification.
+
+                            Used as both the TLS SNI value and for certificate SAN
+                            verification.  Required when `mode` is [`EgressTlsMode::Mutual`];
+                            must be absent for [`EgressTlsMode::Plaintext`].
+
+                            Must be a valid DNS name (not an IP address), at most 253
+                            characters.
+                          maxLength: 253
+                          minLength: 1
+                          nullable: true
+                          type: string
+                      type: object
+                  required:
+                    - address
+                  type: object
+                gridNetworkRef:
+                  description: |-
+                    Name of the [`GridNetwork`] this site belongs to.
+
+                    [`GridNetwork`]: crate::crd::grid_network::GridNetwork
+                  type: string
+                region:
+                  description: Deployment region.
+                  nullable: true
+                  type: string
+                sovereigntyZone:
+                  description: Sovereignty zone for data residency constraints.
+                  nullable: true
+                  type: string
+                trust:
+                  description: |-
+                    Trust policy for this site.
+
+                    When configured, the operator verifies the received public certificate against
+                    this policy before promoting the site to `Active`. If absent, the site remains
+                    `Connecting` with reason `TrustMaterialMissing` regardless of certificate
+                    material.
+                  nullable: true
+                  properties:
+                    canonicalFingerprints:
+                      description: |-
+                        Canonical DER-certificate SHA-256 fingerprint pins.
+
+                        Each entry is a 64-character lowercase hex string computed as
+                        `hex(sha256(der_bytes))` where `der_bytes` are the raw DER encoding
+                        of the leaf certificate.
+
+                        At most two entries are allowed: the current pin and an optional
+                        next pin for bounded rotation overlap.  The probe succeeds if the
+                        peer leaf certificate matches **any** entry in this list.
+                      items:
+                        pattern: ^[0-9a-f]{64}$
+                        type: string
+                      maxItems: 2
+                      minItems: 1
+                      nullable: true
+                      type: array
+                    certFingerprint:
+                      description: |-
+                        Legacy SHA-256 fingerprint of the remote site's public certificate PEM.
+
+                        Format: colon-separated lowercase hex bytes, e.g. `"ab:cd:ef:..."`.
+                        Computed as `sha256(pem_bytes)` where `pem_bytes` are the UTF-8 bytes of
+                        `status.publicCertPem`.
+
+                        **Deprecated:** use `canonicalFingerprints` for new deployments.
+                        The two fields must not both be set.
+                      nullable: true
+                      type: string
+                  type: object
+                zone:
+                  description: Availability zone.
+                  nullable: true
+                  type: string
+              required:
+                - gridNetworkRef
+              type: object
+            status:
+              description: Observed status of a [`GridSite`].
+              nullable: true
+              properties:
+                capabilities:
+                  default:
+                    agentToAgent: false
+                    agentTools: false
+                    inference: false
+                  description: Capabilities offered by this site.
+                  properties:
+                    agentToAgent:
+                      default: false
+                      description: Site offers A2A agent access.
+                      type: boolean
+                    agentTools:
+                      default: false
+                      description: Site offers MCP tool access.
+                      type: boolean
+                    inference:
+                      default: false
+                      description: Site offers inference access.
+                      type: boolean
+                  type: object
+                lastProbeTime:
+                  description: Timestamp of the last data-plane gateway health evaluation.
+                  nullable: true
+                  type: string
+                lastTransitionTime:
+                  description: Timestamp of the last phase transition.
+                  nullable: true
+                  type: string
+                message:
+                  default: ""
+                  description: |-
+                    Human-readable diagnostic for the current phase.
+
+                    Never contains credential token bytes.  Populated on every reconcile;
+                    empty when the operator has no additional context.
+                  type: string
+                observedGeneration:
+                  default: 0
+                  description: Last observed generation.
+                  format: int64
+                  type: integer
+                phase:
+                  default: Pending
+                  description: Current lifecycle phase.
+                  enum:
+                    - Pending
+                    - Discovered
+                    - Connecting
+                    - Active
+                    - Unreachable
+                    - Left
+                  type: string
+                publicCertPem:
+                  description: |-
+                    Remote site's public certificate PEM (received
+                    via SWIM state broadcast from the remote operator).
+                  nullable: true
+                  type: string
+                reason:
+                  default: ""
+                  description: |-
+                    Machine-readable reason for the current phase.
+
+                    Examples: `"AwaitingDiscovery"`, `"GatewayAddressKnown"`,
+                    `"TlsVerified"`, and `"IdentityVerificationRequired"`.
+                  type: string
+              type: object
+          required:
+            - spec
+          title: GridSite
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: inferenceproviders.grid.praxis-proxy.io
+spec:
+  group: grid.praxis-proxy.io
+  names:
+    categories: []
+    kind: InferenceProvider
+    plural: inferenceproviders
+    shortNames: []
+    singular: inferenceprovider
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .spec.providerKind
+          name: Provider
+          type: string
+        - jsonPath: .status.phase
+          name: Phase
+          type: string
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: Auto-generated derived type for InferenceProviderSpec via `CustomResource`
+          properties:
+            spec:
+              description: Specification for an [`InferenceProvider`].
+              properties:
+                accessPolicy:
+                  default:
+                    siteSelector:
+                      matchLabels: {}
+                  description: Which sites can consume this provider.
+                  properties:
+                    siteSelector:
+                      default:
+                        matchLabels: {}
+                      description: Which sites can route to this provider.
+                      properties:
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          default: {}
+                          description: Label key-value pairs that must match.
+                          type: object
+                      type: object
+                  type: object
+                auth:
+                  description: Authentication configuration.
+                  nullable: true
+                  properties:
+                    manual:
+                      default: false
+                      description: |-
+                        Whether the user manages credentials manually.
+
+                        When true, the operator does not inject credentials
+                        and the user is responsible for configuring auth.
+                      type: boolean
+                    secretRef:
+                      description: Reference to a Secret containing the credential.
+                      nullable: true
+                      properties:
+                        key:
+                          description: |-
+                            Key within the Secret's `data` map.
+
+                            Required when the Secret holds multiple keys (e.g. credential references
+                            in `InferenceProvider.spec.auth.secretRef`).  Omit only when the entire
+                            Secret is consumed (e.g. TLS `ca_secret_ref`).
+                          nullable: true
+                          type: string
+                        name:
+                          description: Secret name.
+                          type: string
+                        namespace:
+                          description: Secret namespace.
+                          type: string
+                      required:
+                        - name
+                        - namespace
+                      type: object
+                    strategy:
+                      description: How credentials are presented to the provider.
+                      enum:
+                        - api_key
+                        - bearer_token
+                        - custom
+                        - mtls_only
+                        - oauth2
+                        - service_account
+                        - sigv4
+                      type: string
+                  required:
+                    - strategy
+                  type: object
+                backendKind:
+                  description: Backend deployment category.
+                  type: string
+                cost:
+                  description: Cost information.
+                  nullable: true
+                  properties:
+                    perMillionInputTokens:
+                      default: 0.0
+                      description: Cost per million input tokens (USD).
+                      format: double
+                      type: number
+                    perMillionOutputTokens:
+                      default: 0.0
+                      description: Cost per million output tokens (USD).
+                      format: double
+                      type: number
+                  type: object
+                endpoint:
+                  description: HTTP endpoint URL.
+                  type: string
+                gridNetworkRef:
+                  description: |-
+                    Name of the [`GridNetwork`] this provider belongs to.
+
+                    [`GridNetwork`]: crate::crd::grid_network::GridNetwork
+                  type: string
+                healthCheck:
+                  description: Health check configuration.
+                  nullable: true
+                  properties:
+                    interval:
+                      description: Check interval (e.g. "30s").
+                      nullable: true
+                      type: string
+                    path:
+                      description: HTTP path for health probes.
+                      nullable: true
+                      type: string
+                    timeout:
+                      description: Timeout per check (e.g. "5s").
+                      nullable: true
+                      type: string
+                  type: object
+                metricsConfig:
+                  description: |-
+                    Prometheus metrics scraping configuration.
+
+                    When set, the Grid operator scrapes the provider's metrics endpoint during
+                    each [`GridNetwork`] reconcile and incorporates the parsed signals into the
+                    routing overlay scoring pass.  When absent, the provider uses locality and
+                    cost as the only scoring signals (static ordering).
+
+                    [`GridNetwork`]: crate::crd::grid_network::GridNetwork
+                  nullable: true
+                  properties:
+                    path:
+                      default: /metrics
+                      description: |-
+                        HTTP path for the Prometheus metrics endpoint, relative to `spec.endpoint`.
+
+                        Defaults to `"/metrics"` when absent.
+                      type: string
+                    signalNames:
+                      default:
+                        errorRate: null
+                        healthy: null
+                        kvCacheUtilization: null
+                        latencyP99Ms: null
+                        prefixCacheHitRatio: null
+                        queueDepth: null
+                      description: |-
+                        Mapping from scoring signal names to Prometheus metric names.
+
+                        Signals without a configured name are skipped during parsing and receive the
+                        neutral default value (`0.5`) in scoring.  The operator does not normalise raw
+                        queue counts — `queueDepth` must be pre-normalised to 0.0–1.0 by the exporter.
+                      properties:
+                        errorRate:
+                          description: Metric name for normalised error rate (0.0–1.0).
+                          nullable: true
+                          type: string
+                        healthy:
+                          description: Metric name for a health gauge (any positive value = healthy).
+                          nullable: true
+                          type: string
+                        kvCacheUtilization:
+                          description: Metric name for KV-cache utilisation (0.0–1.0).
+                          nullable: true
+                          type: string
+                        latencyP99Ms:
+                          description: Metric name for P99 request latency in milliseconds (pre-computed gauge).
+                          nullable: true
+                          type: string
+                        prefixCacheHitRatio:
+                          description: Metric name for prefix-cache hit ratio (0.0–1.0).
+                          nullable: true
+                          type: string
+                        queueDepth:
+                          description: Metric name for normalised queue depth (0.0–1.0).
+                          nullable: true
+                          type: string
+                      type: object
+                    staleMetricsSeconds:
+                      description: |-
+                        Maximum age in seconds for which a previously-scraped metric sample may be
+                        used when the current scrape fails.
+
+                        When a Prometheus scrape fails (connection refused, timeout, HTTP error) the
+                        operator normally drops the provider's metrics and falls back to neutral
+                        (`0.5`) scoring for all signals.  Setting this field enables a grace period:
+                        if the last *successful* scrape is no older than `stale_metrics_seconds`, that
+                        cached sample is used instead of neutral scoring.
+
+                        After the grace period expires, or when no successful scrape has ever been
+                        recorded for this reconcile epoch, the provider returns to neutral scoring.
+
+                        **Default (absent):** no grace period — scrape failures immediately produce
+                        neutral scoring.  This preserves backward-compatible behaviour.
+
+                        **Minimum value:** `1` second.  The schema rejects `0`; the operator also
+                        treats zero defensively as absent.
+                      format: uint32
+                      minimum: 1.0
+                      nullable: true
+                      type: integer
+                    timeout:
+                      default: 2s
+                      description: |-
+                        Per-request scrape timeout (e.g. `"2s"`, `"500ms"`).
+
+                        Defaults to `"2s"`.  Only `s` and `ms` suffixes are recognised; unrecognised
+                        values fall back to the default.
+                      type: string
+                  type: object
+                models:
+                  default: []
+                  description: Models served by this provider.
+                  items:
+                    description: Model metadata for an inference provider.
+                    properties:
+                      capabilities:
+                        default: []
+                        description: Supported capabilities.
+                        items:
+                          type: string
+                        type: array
+                      contextWindow:
+                        description: Maximum context window size.
+                        format: uint32
+                        minimum: 0.0
+                        nullable: true
+                        type: integer
+                      name:
+                        description: Model name.
+                        type: string
+                    required:
+                      - name
+                    type: object
+                  type: array
+                providerKind:
+                  description: Inference provider type.
+                  type: string
+                routingClusterRef:
+                  description: |-
+                    Optional routing identity used in overlay candidate `site` and `cluster` fields.
+
+                    When set, routing overlay candidates produced for this provider use this value
+                    instead of `metadata.name`:
+
+                    - In Phase 1 (no [`GridSite`] inventory), both `candidate.site` and `candidate.cluster` are set to this value.
+                    - When [`GridSite`] resources are present, only `candidate.cluster` is overridden; `candidate.site` is derived
+                      from the matched `GridSite`.
+
+                    Use this to align the provider's routing identity with an upstream cluster
+                    name already configured in the consumer gateway, such as a Praxis
+                    `load_balancer` cluster entry.  When absent, `metadata.name` is used.
+
+                    [`GridSite`]: crate::crd::grid_site::GridSite
+                  nullable: true
+                  type: string
+                siteSelector:
+                  default:
+                    matchLabels: {}
+                  description: Which sites host this provider.
+                  properties:
+                    matchLabels:
+                      additionalProperties:
+                        type: string
+                      default: {}
+                      description: Label key-value pairs that must match.
+                      type: object
+                  type: object
+              required:
+                - backendKind
+                - endpoint
+                - gridNetworkRef
+                - providerKind
+              type: object
+            status:
+              description: Observed status of an [`InferenceProvider`].
+              nullable: true
+              properties:
+                matchingSites:
+                  default: []
+                  description: Sites matched by the site selector.
+                  items:
+                    type: string
+                  type: array
+                observedGeneration:
+                  default: 0
+                  description: Last observed generation.
+                  format: int64
+                  type: integer
+                phase:
+                  default: Pending
+                  description: Current phase.
+                  enum:
+                    - Pending
+                    - Available
+                    - Degraded
+                    - Unavailable
+                  type: string
+                reason:
+                  description: |-
+                    Machine-readable reason for the current phase when not `Available`.
+
+                    Set when the provider cannot reach `Available` due to a configuration
+                    or credential error.  `None` when the provider is `Available`, `Pending`,
+                    or the reason is unknown.
+
+                    Stable reason values: `UnsupportedAuthStrategy`, `CredentialSecretRefInvalid`,
+                    `CredentialSecretMissing`, `CredentialSecretKeyMissing`,
+                    `CredentialSecretValueInvalid`.
+                  nullable: true
+                  type: string
+              type: object
+          required:
+            - spec
+          title: InferenceProvider
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}

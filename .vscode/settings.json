@@ -1,0 +1,7 @@
+{
+  "gopls": {
+    "build.buildFlags": ["-tags=e2e"]
+  },
+  "go.testFlags": ["-tags=e2e"],
+  "go.buildFlags": ["-tags=e2e"]
+}

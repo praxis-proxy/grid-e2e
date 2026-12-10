@@ -1,4 +1,7 @@
-# local co-development workspace (dockyard); not for CI
-go.work
-go.work.sum
 /bin/
+# Delve / VS Code temporary test executables.
+__debug_bin*
+*.test
+coverage*.out
+.env
+.env.local

@@ -1,0 +1,265 @@
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pool-b-simulator-control
+  namespace: grid-llmd-e2e
+  labels:
+    app.kubernetes.io/name: llm-d-sim
+    app.kubernetes.io/part-of: grid-llmd-e2e
+    praxis.fast/simulator-pool: pool-b
+data:
+  config.yaml: |
+    model: "grid-test-model"
+    served-model-name:
+      - "pool-b-response"
+      - "grid-test-model"
+    mode: echo
+    port: 8000
+    fake-metrics:
+      running-requests: 0
+      waiting-requests: 0
+      kv-cache-usage: 0
+    enable-request-id-headers: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pool-b-simulator
+  namespace: grid-llmd-e2e
+  labels:
+    app.kubernetes.io/name: llm-d-sim
+    app.kubernetes.io/part-of: grid-llmd-e2e
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-d-sim
+      praxis.fast/simulator-pool: pool-b
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llm-d-sim
+        app.kubernetes.io/part-of: grid-llmd-e2e
+        praxis.fast/simulator-pool: pool-b
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: main
+          image: llm-d-inference-sim:pr189
+          imagePullPolicy: Never
+          command: [/app/llm-d-inference-sim]
+          args: [--config, /etc/llm-d-sim/config.yaml, --v=4]
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: simulator-control
+              mountPath: /etc/llm-d-sim
+              readOnly: true
+      volumes:
+        - name: simulator-control
+          configMap:
+            name: pool-b-simulator-control
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pool-b-simulator
+  namespace: grid-llmd-e2e
+spec:
+  selector:
+    app.kubernetes.io/name: llm-d-sim
+    praxis.fast/simulator-pool: pool-b
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pool-b-epp
+  namespace: grid-llmd-e2e
+  labels:
+    app.kubernetes.io/name: llmd-epp
+    app.kubernetes.io/part-of: grid-llmd-e2e
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llmd-epp
+      praxis.fast/simulator-pool: pool-b
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llmd-epp
+        app.kubernetes.io/part-of: grid-llmd-e2e
+        praxis.fast/simulator-pool: pool-b
+    spec:
+      serviceAccountName: llmd-epp
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: epp
+          image: llm-d-router-endpoint-picker:pr189
+          imagePullPolicy: Never
+          args:
+            - --pool-name=pool-b
+            - --pool-namespace=grid-llmd-e2e
+            - --grpc-port=9002
+            - --grpc-health-port=9003
+            - --metrics-port=9090
+            - --metrics-endpoint-auth=false
+            - --zap-log-level=info
+          ports:
+            - name: grpc
+              containerPort: 9002
+            - name: grpc-health
+              containerPort: 9003
+            - name: metrics
+              containerPort: 9090
+          readinessProbe:
+            grpc:
+              port: 9003
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            grpc:
+              port: 9003
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pool-b-epp
+  namespace: grid-llmd-e2e
+spec:
+  selector:
+    app.kubernetes.io/name: llmd-epp
+    praxis.fast/simulator-pool: pool-b
+  ports:
+    - name: grpc
+      port: 9002
+      targetPort: grpc
+    - name: grpc-health
+      port: 9003
+      targetPort: grpc-health
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pool-b-epp-metrics
+  namespace: grid-llmd-e2e
+spec:
+  selector:
+    app.kubernetes.io/name: llmd-epp
+    praxis.fast/simulator-pool: pool-b
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: pool-b-gateway
+  namespace: grid-llmd-e2e
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      port: 8080
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: pool-b
+  namespace: grid-llmd-e2e
+spec:
+  targetPorts:
+    - number: 8000
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-d-sim
+      praxis.fast/simulator-pool: pool-b
+  endpointPickerRef:
+    name: pool-b-epp
+    port:
+      number: 9002
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pool-b-inference
+  namespace: grid-llmd-e2e
+spec:
+  parentRefs:
+    - name: pool-b-gateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/chat/completions
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: pool-b
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pool-b-epp-metrics
+  namespace: grid-llmd-e2e
+spec:
+  parentRefs:
+    - name: pool-b-gateway
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /metrics
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: pool-b-epp-metrics
+          port: 9090

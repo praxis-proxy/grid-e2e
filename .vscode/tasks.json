@@ -1,0 +1,185 @@
+{
+  "inputs": [
+    {
+      "description": "Absolute path to a dedicated test-cluster kubeconfig",
+      "id": "kubeconfig",
+      "type": "promptString"
+    }
+  ],
+  "tasks": [
+    {
+      "args": [
+        "test",
+        "-tags",
+        "e2e",
+        "./suites/gateway",
+        "-parallel=2",
+        "-timeout=60m",
+        "-count=1",
+        "-gateway-api-version=v1.5.1",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=true",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: gateway (existing cluster)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "test",
+        "-p=1",
+        "-tags",
+        "e2e",
+        "./suites/...",
+        "-parallel=2",
+        "-timeout=60m",
+        "-count=1",
+        "-gateway-api-version=v1.5.1",
+        "-install-deps=true",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: all suites (fresh kind)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "EXTPROC_IMAGE": "${env:EXTPROC_IMAGE}",
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "test",
+        "-tags",
+        "e2e",
+        "./suites/llmd",
+        "-timeout=60m",
+        "-count=1",
+        "-gateway-api-version=v1.5.1",
+        "-install-deps=true",
+        "-test.run=TestGridLlmdRoutingQualification",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: grid-llmd (fresh kind)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "EXTPROC_IMAGE": "${env:EXTPROC_IMAGE}",
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "test",
+        "-tags",
+        "e2e",
+        "./suites/pressure",
+        "-parallel=2",
+        "-timeout=60m",
+        "-count=1",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=false",
+        "-test.run=TestPressureReroutesTraffic|TestRecoveryRestoresPreferred|TestFailureClosedRetainsLastKnownGood",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: overlay only (no cluster setup)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "vet",
+        "-tags",
+        "e2e",
+        "./..."
+      ],
+      "command": "go",
+      "group": "build",
+      "label": "vet",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {}
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "test",
+        "-tags",
+        "e2e",
+        "./suites/readonly",
+        "-parallel=3",
+        "-timeout=60m",
+        "-count=1",
+        "-gateway-api-version=v1.5.1",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=true",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: readonly (existing cluster)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    },
+    {
+      "args": [
+        "test",
+        "-tags",
+        "e2e",
+        "./suites/readonly",
+        "-parallel=3",
+        "-timeout=60m",
+        "-count=1",
+        "-gateway-api-version=v1.5.1",
+        "-install-deps=true",
+        "-v"
+      ],
+      "command": "go",
+      "group": "test",
+      "label": "test: readonly (fresh kind)",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GRID_REPO": "${env:GRID_REPO}"
+        }
+      },
+      "problemMatcher": "$go",
+      "type": "process"
+    }
+  ],
+  "version": "2.0.0"
+}

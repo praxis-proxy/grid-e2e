@@ -1,0 +1,3 @@
+plugins:
+  - name: gen-deepcopy
+fileNameFormat: 'zz_generated.%s'

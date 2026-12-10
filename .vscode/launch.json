@@ -1,0 +1,107 @@
+{
+  "configurations": [
+    {
+      "args": [
+        "-test.v",
+        "-test.timeout=30m",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=true",
+        "-test.parallel=2"
+      ],
+      "buildFlags": "-tags=e2e",
+      "cwd": "${workspaceFolder}/suites/gateway",
+      "env": {
+        "GRID_REPO": "${env:GRID_REPO}"
+      },
+      "mode": "test",
+      "name": "Grid E2E: Gateway (existing cluster)",
+      "program": "${workspaceFolder}/suites/gateway",
+      "request": "launch",
+      "type": "go"
+    },
+    {
+      "args": [
+        "-test.v",
+        "-test.timeout=60m",
+        "-install-deps=true",
+        "-test.run=TestGridLlmdRoutingQualification"
+      ],
+      "buildFlags": "-tags=e2e",
+      "cwd": "${workspaceFolder}/suites/llmd",
+      "env": {
+        "EXTPROC_IMAGE": "${env:EXTPROC_IMAGE}",
+        "GRID_REPO": "${env:GRID_REPO}"
+      },
+      "mode": "test",
+      "name": "Grid E2E: Grid llmd (fresh kind)",
+      "program": "${workspaceFolder}/suites/llmd",
+      "request": "launch",
+      "type": "go"
+    },
+    {
+      "args": [
+        "-test.v",
+        "-test.timeout=10m",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=false",
+        "-test.run=TestPressureReroutesTraffic|TestRecoveryRestoresPreferred|TestFailureClosedRetainsLastKnownGood",
+        "-test.parallel=2"
+      ],
+      "buildFlags": "-tags=e2e",
+      "cwd": "${workspaceFolder}/suites/pressure",
+      "env": {
+        "GRID_REPO": "${env:GRID_REPO}"
+      },
+      "mode": "test",
+      "name": "Grid E2E: Overlay only (existing cluster)",
+      "program": "${workspaceFolder}/suites/pressure",
+      "request": "launch",
+      "type": "go"
+    },
+    {
+      "args": [
+        "-test.v",
+        "-test.timeout=30m",
+        "-kubeconfig=${input:kubeconfig}",
+        "-install-deps=true",
+        "-test.parallel=3"
+      ],
+      "buildFlags": "-tags=e2e",
+      "cwd": "${workspaceFolder}/suites/readonly",
+      "env": {
+        "GRID_REPO": "${env:GRID_REPO}"
+      },
+      "mode": "test",
+      "name": "Grid E2E: Read-only (existing cluster)",
+      "program": "${workspaceFolder}/suites/readonly",
+      "request": "launch",
+      "type": "go"
+    },
+    {
+      "args": [
+        "-test.v",
+        "-test.timeout=30m",
+        "-install-deps=true",
+        "-test.parallel=3"
+      ],
+      "buildFlags": "-tags=e2e",
+      "cwd": "${workspaceFolder}/suites/readonly",
+      "env": {
+        "GRID_REPO": "${env:GRID_REPO}"
+      },
+      "mode": "test",
+      "name": "Grid E2E: Read-only (fresh kind)",
+      "program": "${workspaceFolder}/suites/readonly",
+      "request": "launch",
+      "type": "go"
+    }
+  ],
+  "inputs": [
+    {
+      "description": "Absolute path to a dedicated test-cluster kubeconfig",
+      "id": "kubeconfig",
+      "type": "promptString"
+    }
+  ],
+  "version": "0.2.0"
+}
